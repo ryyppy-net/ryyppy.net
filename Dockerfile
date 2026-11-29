@@ -40,6 +40,9 @@ ARG AUTH_RELAY_SECRET
 ARG AUTH_JWT_SIGNING_KEY
 # Not a secret, but the checkpoint freezes the issuer built from it.
 ARG RAILWAY_PUBLIC_DOMAIN
+# Not secrets either, but the checkpoint freezes the PostHog client built from them.
+ARG POSTHOG_PROJECT_TOKEN
+ARG POSTHOG_HOST
 
 RUN ./checkpoint.sh
 

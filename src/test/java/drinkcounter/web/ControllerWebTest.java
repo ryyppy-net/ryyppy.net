@@ -1,5 +1,6 @@
 package drinkcounter.web;
 
+import com.posthog.server.PostHog;
 import drinkcounter.InvitationSuggestions;
 import drinkcounter.NearbyParties;
 import drinkcounter.PartyDeletion;
@@ -56,7 +57,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
         OidcUserService.class,
         RelayAwareAuthenticationSuccessHandler.class,
         JdbcOperations.class,
-        McpConsentRequests.class
+        McpConsentRequests.class,
+        PostHog.class
 })
 public @interface ControllerWebTest {
 }

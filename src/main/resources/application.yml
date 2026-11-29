@@ -61,6 +61,10 @@ google:
   auth:
     hub-url: ${GOOGLE_AUTH_HUB_URL:}
 
+posthog:
+  project-token: ${POSTHOG_PROJECT_TOKEN:}
+  host: ${POSTHOG_HOST:}
+
 auth:
   relay:
     secret: ${AUTH_RELAY_SECRET:}

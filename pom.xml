@@ -225,6 +225,13 @@
             <artifactId>crac</artifactId>
         </dependency>
 
+        <!-- Error tracking and feature flags -->
+        <dependency>
+            <groupId>com.posthog</groupId>
+            <artifactId>posthog-server</artifactId>
+            <version>2.28.0</version>
+        </dependency>
+
         <!-- Frontend third-party libraries served via Spring Boot's /webjars/** mapping -->
         <dependency>
             <groupId>org.webjars</groupId>
