@@ -20,6 +20,7 @@ import drinkcounter.authentication.relay.RelayAwareAuthenticationSuccessHandler;
 import drinkcounter.mcp.McpConsentRequests;
 import drinkcounter.repository.DrinkRepository;
 import drinkcounter.repository.PartyRepository;
+import io.micrometer.tracing.Tracer;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -58,7 +59,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
         RelayAwareAuthenticationSuccessHandler.class,
         JdbcOperations.class,
         McpConsentRequests.class,
-        PostHog.class
+        PostHog.class,
+        Tracer.class
 })
 public @interface ControllerWebTest {
 }
