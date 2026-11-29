@@ -44,10 +44,10 @@ google:
 management:
   opentelemetry:
     resource-attributes:
-      "[deployment.environment]": ${RAILWAY_ENVIRONMENT_NAME:}
+      "[deployment.environment]": ${railway.environment.name:}
     tracing:
       export:
         otlp:
-          endpoint: ${POSTHOG_HOST:https://us.i.posthog.com}/i/v1/traces
+          endpoint: ${posthog.host:https://us.i.posthog.com}/i/v1/traces
           headers:
-            Authorization: Bearer ${POSTHOG_PROJECT_TOKEN:}
+            Authorization: Bearer ${posthog.project-token:}

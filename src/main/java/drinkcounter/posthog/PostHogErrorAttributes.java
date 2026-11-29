@@ -23,7 +23,7 @@ public class PostHogErrorAttributes extends DefaultErrorAttributes {
     private final PostHogInterface postHog;
     private final Map<String, Object> properties;
 
-    public PostHogErrorAttributes(PostHogInterface postHog, @Value("${RAILWAY_ENVIRONMENT_NAME:}") String environment) {
+    public PostHogErrorAttributes(PostHogInterface postHog, @Value("${railway.environment.name:}") String environment) {
         this.postHog = postHog;
         this.properties = environment.isBlank() ? null : Map.of("deployment.environment", environment);
     }
