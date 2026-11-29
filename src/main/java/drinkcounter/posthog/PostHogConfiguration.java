@@ -12,7 +12,7 @@ import org.springframework.context.annotation.Configuration;
  * stays disabled: nothing is sent and every flag reads as off. Inject {@link PostHogInterface}
  * and call {@code evaluateFlags(userId).isEnabled(key)} to read a flag.
  */
-@Configuration(proxyBeanMethods = false)
+@Configuration
 public class PostHogConfiguration {
 
     @Bean(destroyMethod = "close")
