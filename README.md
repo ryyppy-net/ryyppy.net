@@ -27,22 +27,22 @@ To enable Google login, set the Google OAuth2 credentials as environment variabl
 
 **PowerShell:**
 ```powershell
-$env:SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENTID="your-google-client-id.apps.googleusercontent.com"
-$env:SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENTSECRET="your-google-client-secret"
+$env:GOOGLE_CLIENT_ID="your-google-client-id.apps.googleusercontent.com"
+$env:GOOGLE_CLIENT_SECRET="your-google-client-secret"
 mvn spring-boot:run
 ```
 
 **Command Prompt:**
 ```cmd
-set SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENTID=your-google-client-id.apps.googleusercontent.com
-set SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENTSECRET=your-google-client-secret
+set GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
+set GOOGLE_CLIENT_SECRET=your-google-client-secret
 mvn spring-boot:run
 ```
 
 **Linux/Mac:**
 ```bash
-export SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENTID=your-google-client-id.apps.googleusercontent.com
-export SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENTSECRET=your-google-client-secret
+export GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
+export GOOGLE_CLIENT_SECRET=your-google-client-secret
 mvn spring-boot:run
 ```
 
@@ -59,8 +59,8 @@ Set configuration using environment variables:
 * SPRING_DATASOURCE_URL - JDBC Url to Postgresql database
 * SPRING_DATASOURCE_USERNAME - Database username
 * SPRING_DATASOURCE_PASSWORD - Database password
-* SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENTID - (Optional) Google OAuth2 client ID to enable Google login
-* SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENTSECRET - (Optional) Google OAuth2 client secret to enable Google login
+* GOOGLE_CLIENT_ID - (Optional) Google OAuth2 client ID to enable Google login
+* GOOGLE_CLIENT_SECRET - (Optional) Google OAuth2 client secret to enable Google login
 * AUTH_RELAY_SECRET - (Optional) Shared secret signing the Google sign-in handoff between environments
 * AUTH_JWT_SIGNING_KEY - (Optional) 2048-bit RSA private key, PKCS#8 PEM, signing the MCP access tokens; without it a key is generated on each cold boot, or once per image when the CRaC checkpoint is taken
 * GOOGLE_AUTH_HUB_URL - (Optional) Environment that hosts Google sign-in (set to `https://ryyppy.net` by the `production` profile)

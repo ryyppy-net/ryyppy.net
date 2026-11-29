@@ -50,8 +50,8 @@ spring:
       client:
         registration:
           google:
-            client-id: REPLACE_THIS
-            client-secret: REPLACE_THIS
+            client-id: ${GOOGLE_CLIENT_ID:REPLACE_THIS}
+            client-secret: ${GOOGLE_CLIENT_SECRET:REPLACE_THIS}
       # Issues the tokens MCP clients send to /mcp (see McpSecurityConfiguration).
       authorizationserver:
         issuer: http://localhost:${server.port}
