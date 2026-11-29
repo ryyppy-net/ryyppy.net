@@ -43,6 +43,8 @@ google:
 # PostHog ingests OTLP traces at /i/v1/traces, authenticated with the project token.
 management:
   opentelemetry:
+    resource-attributes:
+      "[deployment.environment]": ${posthog.environment}
     tracing:
       export:
         otlp:

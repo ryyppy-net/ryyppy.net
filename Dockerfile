@@ -43,6 +43,7 @@ ARG RAILWAY_PUBLIC_DOMAIN
 # Not secrets either, but the checkpoint freezes the PostHog client built from them.
 ARG POSTHOG_PROJECT_TOKEN
 ARG POSTHOG_HOST
+ARG RAILWAY_ENVIRONMENT_NAME
 
 RUN ./checkpoint.sh
 
