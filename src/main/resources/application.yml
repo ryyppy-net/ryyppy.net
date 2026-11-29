@@ -57,10 +57,6 @@ spring:
         issuer: http://localhost:${server.port}
 
 management:
-  # Railway's build sets OTEL_EXPORTER_OTLP_* for its own collector, which Boot
-  # would otherwise apply over the exporter config here.
-  opentelemetry:
-    map-environment-variables: false
   # Only traces are exported over OTLP; nothing receives metrics.
   otlp:
     metrics:

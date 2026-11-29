@@ -78,6 +78,15 @@ args; omit them locally and it is skipped. Two invariants:
 - A drink is saved on that click. The overlay that follows offers undo and edit
   for 5s, which delete or change the saved drink, in both front ends.
 - Use constructor injection in new code.
+- PostHog (`drinkcounter/posthog/`) does error tracking, feature flags and traces.
+  Read a flag by injecting `PostHogInterface` and calling
+  `evaluateFlags(Integer.toString(userId)).isEnabled(key)`; the user id is the
+  distinct id errors are reported under. `PostHogErrorAttributes` reports every
+  exception that ends in a 5xx, so don't add a handler for that. Without
+  `POSTHOG_PROJECT_TOKEN` the client is a no-op and every flag is off, so local
+  runs and tests need nothing. Traces are exported only under the `production`
+  profile; `management.opentelemetry.map-environment-variables` stays `false`
+  because Railway's build sets `OTEL_*` for its own collector.
 
 ## Comments
 
