@@ -2,7 +2,10 @@ package drinkcounter.posthog;
 
 import com.posthog.server.PostHogInterface;
 import drinkcounter.authentication.DrinkcounterUserDetails;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
 import jakarta.servlet.RequestDispatcher;
+import java.util.HashMap;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.error.ErrorAttributeOptions;
@@ -15,26 +18,43 @@ import org.springframework.web.context.request.WebRequest;
 
 /**
  * Reports to PostHog error tracking every exception that ends in a 5xx error page or body,
- * as the signed-in user when there is one, labelled with the Railway environment it ran in.
+ * as the signed-in user when there is one, labelled with the Railway environment it ran in
+ * and linked to the trace of the failed request.
  */
 @Component
 public class PostHogErrorAttributes extends DefaultErrorAttributes {
 
     private final PostHogInterface postHog;
-    private final Map<String, Object> properties;
+    private final Tracer tracer;
+    private final String environment;
 
-    public PostHogErrorAttributes(PostHogInterface postHog, @Value("${railway.environment.name:}") String environment) {
+    public PostHogErrorAttributes(PostHogInterface postHog, Tracer tracer,
+            @Value("${railway.environment.name:}") String environment) {
         this.postHog = postHog;
-        this.properties = environment.isBlank() ? null : Map.of("deployment.environment", environment);
+        this.tracer = tracer;
+        this.environment = environment;
     }
 
     @Override
     public Map<String, Object> getErrorAttributes(WebRequest webRequest, ErrorAttributeOptions options) {
         Throwable error = getError(webRequest);
         if (error != null && isServerError(webRequest)) {
-            postHog.captureException(error, signedInUserId(), properties);
+            postHog.captureException(error, signedInUserId(), properties());
         }
         return super.getErrorAttributes(webRequest, options);
+    }
+
+    private Map<String, Object> properties() {
+        Map<String, Object> properties = new HashMap<>();
+        if (!environment.isBlank()) {
+            properties.put("deployment.environment", environment);
+        }
+        Span span = tracer.currentSpan();
+        if (span != null) {
+            properties.put("$trace_id", span.context().traceId());
+            properties.put("$span_id", span.context().spanId());
+        }
+        return properties.isEmpty() ? null : properties;
     }
 
     private static boolean isServerError(WebRequest webRequest) {

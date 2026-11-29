@@ -2,6 +2,9 @@ package drinkcounter.posthog;
 
 import com.posthog.server.PostHog;
 import drinkcounter.authentication.DrinkcounterUserDetails;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
+import io.micrometer.tracing.TraceContext;
 import jakarta.servlet.RequestDispatcher;
 import java.util.List;
 import java.util.Map;
@@ -19,11 +22,13 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 public class PostHogErrorAttributesTest {
 
     private final PostHog postHog = mock(PostHog.class);
-    private final PostHogErrorAttributes errorAttributes = new PostHogErrorAttributes(postHog, "production");
+    private final Tracer tracer = mock(Tracer.class);
+    private final PostHogErrorAttributes errorAttributes = new PostHogErrorAttributes(postHog, tracer, "production");
 
     @AfterEach
     public void clearSecurityContext() {
@@ -52,10 +57,28 @@ public class PostHogErrorAttributesTest {
     }
 
     @Test
+    public void serverErrorIsLinkedToTheCurrentTrace() {
+        Span span = mock(Span.class);
+        TraceContext context = mock(TraceContext.class);
+        when(tracer.currentSpan()).thenReturn(span);
+        when(span.context()).thenReturn(context);
+        when(context.traceId()).thenReturn("4bf92f3577b34da6a3ce929d0e0e4736");
+        when(context.spanId()).thenReturn("00f067aa0ba902b7");
+        RuntimeException error = new RuntimeException("boom");
+
+        errorAttributes.getErrorAttributes(errorRequest(error, 500), ErrorAttributeOptions.defaults());
+
+        verify(postHog).captureException(error, null, Map.of(
+                "deployment.environment", "production",
+                "$trace_id", "4bf92f3577b34da6a3ce929d0e0e4736",
+                "$span_id", "00f067aa0ba902b7"));
+    }
+
+    @Test
     public void serverErrorWithoutEnvironmentIsCapturedUnlabelled() {
         RuntimeException error = new RuntimeException("boom");
 
-        new PostHogErrorAttributes(postHog, "").getErrorAttributes(errorRequest(error, 500),
+        new PostHogErrorAttributes(postHog, tracer, "").getErrorAttributes(errorRequest(error, 500),
                 ErrorAttributeOptions.defaults());
 
         verify(postHog).captureException(error, null, (Map<String, Object>) null);
