@@ -68,8 +68,9 @@ args; omit them locally and it is skipped. Two invariants:
   `AUTH_RELAY_SECRET`.
 - CSRF protection is on for the session-cookie chain (`csrf.spa()`): the `XSRF-TOKEN` cookie must come
   back as `X-XSRF-TOKEN` on every unsafe request. `$.ajaxSetup` in `common.js` and AngularJS's `$http` do
-  this; forms use `th:action`. State changes are never GET, and logout is a POST. `/API/passphrase/**` and
-  the bearer-token `/mcp` chain are exempt.
+  this; forms use `th:action`. State changes are never GET, and logout is a POST. `/API/passphrase/**`,
+  `/api/auth/google/one-tap` (Google's own `g_csrf_token` cookie/field check instead) and the
+  bearer-token `/mcp` chain are exempt.
 - UI text goes in both `messages_fi.properties` and `messages_en.properties`;
   Finnish is the default locale.
 - Drink sounds: adding a clip means dropping an `.ogg` + `.mp3` pair with the same

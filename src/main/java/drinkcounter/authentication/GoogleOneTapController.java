@@ -15,10 +15,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import java.net.URLEncoder;
+import java.security.MessageDigest;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 
@@ -53,8 +55,15 @@ public class GoogleOneTapController {
     @PostMapping("/api/auth/google/one-tap")
     public String handleOneTapCallback(
             @RequestParam("credential") String credential,
+            @RequestParam(name = "g_csrf_token", required = false) String csrfTokenField,
+            @CookieValue(name = "g_csrf_token", required = false) String csrfTokenCookie,
             HttpServletRequest request,
             HttpServletResponse response) {
+
+        if (!isGoogleCsrfTokenValid(csrfTokenField, csrfTokenCookie)) {
+            log.warn("One Tap callback rejected: g_csrf_token cookie and field missing or different");
+            return "redirect:/ui/login?error=csrf";
+        }
 
         if (credential == null || credential.isEmpty()) {
             log.warn("One Tap callback received without credential");
@@ -125,5 +134,10 @@ public class GoogleOneTapController {
         log.info("One Tap: authentication successful for user: email={}, userId={}", email, user.getId());
 
         return signInDestination.redirect(request, response);
+    }
+
+    private static boolean isGoogleCsrfTokenValid(String field, String cookie) {
+        return field != null && !field.isEmpty() && cookie != null
+                && MessageDigest.isEqual(field.getBytes(StandardCharsets.UTF_8), cookie.getBytes(StandardCharsets.UTF_8));
     }
 }
