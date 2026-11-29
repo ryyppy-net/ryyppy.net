@@ -39,3 +39,18 @@ server:
 google:
   auth:
     hub-url: https://ryyppy.net
+
+# PostHog ingests OTLP traces at /i/v1/traces, authenticated with the project token.
+management:
+  opentelemetry:
+    # Railway's build sets OTEL_EXPORTER_OTLP_* for its own collector, which Boot
+    # would otherwise apply over the exporter config here.
+    map-environment-variables: false
+    resource-attributes:
+      "[deployment.environment]": ${railway.environment.name:}
+    tracing:
+      export:
+        otlp:
+          endpoint: ${posthog.host:https://us.i.posthog.com}/i/v1/traces
+          headers:
+            Authorization: Bearer ${posthog.project-token:}
