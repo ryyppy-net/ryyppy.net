@@ -29,6 +29,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserService;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
@@ -56,6 +57,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
         AuthRelayTokenService.class,
         CustomOAuth2UserService.class,
         OidcUserService.class,
+        ClientRegistrationRepository.class,
         RelayAwareAuthenticationSuccessHandler.class,
         JdbcOperations.class,
         McpConsentRequests.class,

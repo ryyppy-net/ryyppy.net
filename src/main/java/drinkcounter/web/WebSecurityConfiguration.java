@@ -56,6 +56,8 @@ public class WebSecurityConfiguration {
                 .spa()
                 // The passphrase in the URL authenticates these, not the session.
                 .ignoringRequestMatchers("/API/passphrase/**")
+                // Google posts the sign-in form itself; GoogleOneTapController checks its g_csrf_token.
+                .ignoringRequestMatchers("/api/auth/google/one-tap")
             )
             .authorizeHttpRequests(authorize -> {
                 authorize
