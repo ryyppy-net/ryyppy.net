@@ -56,11 +56,6 @@ spring:
       authorizationserver:
         issuer: http://localhost:${server.port}
 
-google:
-  fedcm-enabled: ${GOOGLE_FEDCM_ENABLED:false}
-  auth:
-    hub-url: ${GOOGLE_AUTH_HUB_URL:}
-
 management:
   # Railway's build sets OTEL_EXPORTER_OTLP_* for its own collector, which Boot
   # would otherwise apply over the exporter config here.
@@ -71,12 +66,6 @@ management:
     metrics:
       export:
         enabled: false
-
-auth:
-  relay:
-    secret: ${AUTH_RELAY_SECRET:}
-  jwt:
-    signing-key: ${AUTH_JWT_SIGNING_KEY:}
 
 server:
   # Railway assigns the container's public port via $PORT. The old Railpack
