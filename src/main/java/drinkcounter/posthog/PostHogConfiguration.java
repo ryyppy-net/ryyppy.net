@@ -9,7 +9,8 @@ import org.springframework.context.annotation.Configuration;
 
 /**
  * The PostHog client behind error tracking and feature flags. With no project token the client
- * stays disabled: nothing is sent and every flag reads as off.
+ * stays disabled: nothing is sent and every flag reads as off. Inject {@link PostHogInterface}
+ * and call {@code evaluateFlags(userId).isEnabled(key)} to read a flag.
  */
 @Configuration(proxyBeanMethods = false)
 public class PostHogConfiguration {

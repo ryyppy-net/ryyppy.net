@@ -61,11 +61,6 @@ google:
   auth:
     hub-url: ${GOOGLE_AUTH_HUB_URL:}
 
-posthog:
-  project-token: ${POSTHOG_PROJECT_TOKEN:}
-  host: ${POSTHOG_HOST:}
-  environment: ${RAILWAY_ENVIRONMENT_NAME:}
-
 # Only traces are exported over OTLP; nothing receives metrics.
 management:
   otlp:

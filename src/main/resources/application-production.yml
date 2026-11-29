@@ -44,7 +44,7 @@ google:
 management:
   opentelemetry:
     resource-attributes:
-      "[deployment.environment]": ${posthog.environment}
+      "[deployment.environment]": ${RAILWAY_ENVIRONMENT_NAME:}
     tracing:
       export:
         otlp:
