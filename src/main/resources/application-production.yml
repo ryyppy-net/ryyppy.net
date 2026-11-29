@@ -54,3 +54,6 @@ management:
           endpoint: ${posthog.host:https://us.i.posthog.com}/i/v1/traces
           headers:
             Authorization: Bearer ${posthog.project-token:}
+  tracing:
+    sampling:
+      probability: 1.0
