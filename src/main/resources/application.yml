@@ -65,6 +65,13 @@ posthog:
   project-token: ${POSTHOG_PROJECT_TOKEN:}
   host: ${POSTHOG_HOST:}
 
+# Only traces are exported over OTLP; nothing receives metrics.
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
 auth:
   relay:
     secret: ${AUTH_RELAY_SECRET:}

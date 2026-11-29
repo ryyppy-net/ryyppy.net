@@ -39,3 +39,13 @@ server:
 google:
   auth:
     hub-url: https://ryyppy.net
+
+# PostHog ingests OTLP traces at /i/v1/traces, authenticated with the project token.
+management:
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${POSTHOG_HOST:https://us.i.posthog.com}/i/v1/traces
+          headers:
+            Authorization: Bearer ${POSTHOG_PROJECT_TOKEN:}
