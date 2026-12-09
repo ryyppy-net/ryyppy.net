@@ -112,7 +112,7 @@
 
                 <drink-history-graph drinks="$ctrl.drinks.data"></drink-history-graph>
 
-                <h2>5 viimeisintä juomaa</h2>
+                <h2 ng-if="$ctrl.drinks.data.length > 0">5 viimeisintä juomaa</h2>
 
                 <div class="drink-slot" ng-repeat="drink in $ctrl.drinks.data | orderBy:$ctrl.drinkSort:true | limitTo:5 track by drink.id">
                     <div class="drink-item">

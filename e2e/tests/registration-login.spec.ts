@@ -7,7 +7,7 @@ test('a new user can register and lands on their dashboard', async ({ page }) =>
   await registerUser(page, user);
 
   await expect(page.locator('h2', { hasText: 'Historia' })).toBeVisible();
-  await expect(page.locator('h2', { hasText: '5 viimeisintä juomaa' })).toBeVisible();
+  await expect(page.locator('h2', { hasText: '5 viimeisintä juomaa' })).toHaveCount(0);
 });
 
 test('a registered user can log out and log back in', async ({ page }) => {
