@@ -9,6 +9,7 @@ import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecifi
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.TextContent;
+import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -20,10 +21,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.info.BuildProperties;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
  * Reports every MCP tool call to PostHog MCP Analytics as a {@code $mcp_tool_call} event. The MCP
@@ -35,14 +39,19 @@ public class McpToolCallAnalytics implements BeanPostProcessor {
 
     private static final Logger log = LoggerFactory.getLogger(McpToolCallAnalytics.class);
 
+    private static final int MAX_NAME_LENGTH = 256;
+    private static final int MAX_DESCRIPTION_LENGTH = 2048;
+
     private final ObjectProvider<PostHogInterface> postHog;
     private final ObjectProvider<UserAccounts> userAccounts;
+    private final ObjectProvider<BuildProperties> buildProperties;
     private final String serverName;
 
     public McpToolCallAnalytics(ObjectProvider<PostHogInterface> postHog, ObjectProvider<UserAccounts> userAccounts,
-            @Value("${spring.ai.mcp.server.name}") String serverName) {
+            ObjectProvider<BuildProperties> buildProperties, @Value("${spring.ai.mcp.server.name}") String serverName) {
         this.postHog = postHog;
         this.userAccounts = userAccounts;
+        this.buildProperties = buildProperties;
         this.serverName = serverName;
     }
 
@@ -56,6 +65,7 @@ public class McpToolCallAnalytics implements BeanPostProcessor {
 
     private SyncToolSpecification instrumented(SyncToolSpecification specification) {
         String toolName = specification.tool().name();
+        String toolDescription = specification.tool().description();
         BiFunction<McpTransportContext, CallToolRequest, CallToolResult> handler = specification.callHandler();
         return new SyncToolSpecification(specification.tool(), (context, request) -> {
             Instant startedAt = Instant.now();
@@ -64,16 +74,16 @@ public class McpToolCallAnalytics implements BeanPostProcessor {
             try {
                 result = handler.apply(context, request);
             } catch (RuntimeException | Error thrown) {
-                report(toolName, startedAt, startedNanos, true, errorType(thrown), thrown.getMessage());
+                report(toolName, toolDescription, startedAt, startedNanos, true, errorType(thrown), thrown.getMessage());
                 throw thrown;
             }
             boolean failed = Boolean.TRUE.equals(result.isError());
-            report(toolName, startedAt, startedNanos, failed, failed ? "Error" : null, failed ? text(result) : null);
+            report(toolName, toolDescription, startedAt, startedNanos, failed, failed ? "Error" : null, failed ? text(result) : null);
             return result;
         });
     }
 
-    private void report(String toolName, Instant startedAt, long startedNanos, boolean failed,
+    private void report(String toolName, String toolDescription, Instant startedAt, long startedNanos, boolean failed,
             String errorType, String errorMessage) {
         try {
             double durationMs = (System.nanoTime() - startedNanos) / 1_000_000.0;
@@ -86,6 +96,14 @@ public class McpToolCallAnalytics implements BeanPostProcessor {
                     .property("$mcp_duration_ms", durationMs)
                     .property("$session_id", sessionId)
                     .property("$mcp_server_name", serverName);
+            BuildProperties build = buildProperties.getIfAvailable();
+            property(options, "$mcp_server_version", build == null ? null : build.getVersion(), MAX_NAME_LENGTH);
+            property(options, "$mcp_tool_description", toolDescription, MAX_DESCRIPTION_LENGTH);
+            HttpServletRequest httpRequest = currentRequest();
+            if (httpRequest != null) {
+                property(options, "$mcp_client_user_agent", httpRequest.getHeader("User-Agent"), MAX_NAME_LENGTH);
+                property(options, "$mcp_vendor_client", httpRequest.getHeader("X-Anthropic-Client"), MAX_NAME_LENGTH);
+            }
             if (failed) {
                 options.property("$mcp_error_type", errorType);
                 options.property("$mcp_error_message", McpFreeText.redactAndTruncate(errorMessage == null ? errorType : errorMessage));
@@ -98,6 +116,17 @@ public class McpToolCallAnalytics implements BeanPostProcessor {
         } catch (Exception e) {
             log.debug("Could not report MCP tool call {}", toolName, e);
         }
+    }
+
+    private static void property(PostHogCaptureOptions.Builder options, String key, String value, int maxLength) {
+        if (value != null && !value.isBlank()) {
+            options.property(key, McpFreeText.truncate(value, maxLength));
+        }
+    }
+
+    private static HttpServletRequest currentRequest() {
+        return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+                ? attributes.getRequest() : null;
     }
 
     private String signedInUserId() {

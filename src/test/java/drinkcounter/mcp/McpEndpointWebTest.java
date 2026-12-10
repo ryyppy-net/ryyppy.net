@@ -213,6 +213,38 @@ class McpEndpointWebTest {
     }
 
     @Test
+    void toolCallReportsTheClientHeadersAndToolDescription() throws Exception {
+        signedInAs(7);
+        when(partyRepository.countUserParticipations(5, 7)).thenReturn(0L);
+
+        mockMvc.perform(callTool("get_party_status", "{\"partyId\":5}")
+                        .header("User-Agent", "claude-code/2.0 (cli)")
+                        .header("X-Anthropic-Client", "claude-desktop"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<PostHogCaptureOptions> captured = ArgumentCaptor.forClass(PostHogCaptureOptions.class);
+        verify(postHog).capture(eq("7"), eq("$mcp_tool_call"), captured.capture());
+        assertThat(captured.getValue().getProperties())
+                .containsEntry("$mcp_client_user_agent", "claude-code/2.0 (cli)")
+                .containsEntry("$mcp_vendor_client", "claude-desktop")
+                .hasEntrySatisfying("$mcp_tool_description", description -> assertThat(description.toString()).isNotBlank());
+    }
+
+    @Test
+    void toolCallWithoutClientHeadersReportsNone() throws Exception {
+        signedInAs(7);
+        when(partyRepository.countUserParticipations(5, 7)).thenReturn(0L);
+
+        mockMvc.perform(callTool("get_party_status", "{\"partyId\":5}"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<PostHogCaptureOptions> captured = ArgumentCaptor.forClass(PostHogCaptureOptions.class);
+        verify(postHog).capture(eq("7"), eq("$mcp_tool_call"), captured.capture());
+        assertThat(captured.getValue().getProperties())
+                .doesNotContainKeys("$mcp_client_user_agent", "$mcp_vendor_client");
+    }
+
+    @Test
     void aMemberReadsThePartyStatus() throws Exception {
         signedInAs(7);
         when(partyRepository.countUserParticipations(5, 7)).thenReturn(1L);
