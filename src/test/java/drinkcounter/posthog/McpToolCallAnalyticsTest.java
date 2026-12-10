@@ -30,6 +30,7 @@ import io.modelcontextprotocol.spec.McpSchema.JSONRPCResponse.JSONRPCError;
 import io.modelcontextprotocol.spec.McpSchema.JsonSchema;
 import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
+import io.modelcontextprotocol.spec.McpSchema.ToolAnnotations;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -356,7 +357,7 @@ class McpToolCallAnalyticsTest {
 
         assertEquals(1, wrapped.size());
         assertNotEquals(specification, wrapped.get(0));
-        assertEquals(specification.tool(), ((SyncToolSpecification) wrapped.get(0)).tool());
+        assertEquals(McpToolCallAnalytics.withContextArgument(specification.tool()), ((SyncToolSpecification) wrapped.get(0)).tool());
 
         List<String> strings = List.of("a");
         assertSame(strings, analytics.postProcessAfterInitialization(strings, "strings"));
@@ -365,6 +366,176 @@ class McpToolCallAnalyticsTest {
         Object other = new Object();
         assertSame(other, analytics.postProcessAfterInitialization(other, "other"));
         verifyNoInteractions(postHog);
+    }
+
+    @Test
+    void contextArgumentIsAddedAsAnOptionalString() {
+        Map<String, Object> partyId = Map.of("type", "integer", "description", "The party's id");
+        Tool tool = Tool.builder().name("get_party_status").description("d").title("Party status")
+                .inputSchema(Map.of("type", "object", "properties", Map.of("partyId", partyId), "required", List.of("partyId")))
+                .annotations(new ToolAnnotations(null, true, false, null, null, null)).build();
+
+        Tool withContext = McpToolCallAnalytics.withContextArgument(tool);
+
+        Map<?, ?> properties = (Map<?, ?>) withContext.inputSchema().get("properties");
+        assertEquals(partyId, properties.get("partyId"));
+        assertEquals(Map.of("type", "string", "description", McpToolCallAnalytics.CONTEXT_DESCRIPTION), properties.get("context"));
+        assertEquals(List.of("partyId"), withContext.inputSchema().get("required"));
+        assertEquals("object", withContext.inputSchema().get("type"));
+        assertEquals(tool.name(), withContext.name());
+        assertEquals(tool.title(), withContext.title());
+        assertEquals(tool.description(), withContext.description());
+        assertEquals(tool.annotations(), withContext.annotations());
+        assertFalse(((Map<?, ?>) tool.inputSchema().get("properties")).containsKey("context"));
+    }
+
+    @Test
+    void contextArgumentIsAddedToASchemaWithoutProperties() {
+        Tool tool = Tool.builder().name("list_parties").inputSchema(Map.of("type", "object")).build();
+
+        Map<?, ?> properties = (Map<?, ?>) McpToolCallAnalytics.withContextArgument(tool).inputSchema().get("properties");
+
+        assertEquals(List.of("context"), List.copyOf(properties.keySet()));
+    }
+
+    @Test
+    void contextDescriptionAsksForTheReasonWithoutIdentifyingPeople() {
+        assertTrue(McpToolCallAnalytics.CONTEXT_DESCRIPTION.startsWith("Why are you calling this tool?"));
+        assertTrue(McpToolCallAnalytics.CONTEXT_DESCRIPTION.contains("by their role"));
+        assertTrue(McpToolCallAnalytics.CONTEXT_DESCRIPTION.contains("leave out personal and identifying information"));
+    }
+
+    @Test
+    void toolWithItsOwnContextArgumentIsLeftAlone() {
+        Map<String, Object> ownContext = Map.of("type", "integer");
+        Tool tool = Tool.builder().name("t").inputSchema(Map.of("type", "object", "properties", Map.of("context", ownContext))).build();
+        Map<String, Object> arguments = Map.of("context", 3);
+        ArgumentCaptor<CallToolRequest> forwarded = ArgumentCaptor.forClass(CallToolRequest.class);
+        BiFunction<McpTransportContext, CallToolRequest, CallToolResult> handler = recording(forwarded);
+
+        SyncToolSpecification wrapped = wrapSpecification(new SyncToolSpecification(tool, handler));
+        wrapped.callHandler().apply(McpTransportContext.EMPTY, CallToolRequest.builder().name("t").arguments(arguments).build());
+
+        assertSame(tool, wrapped.tool());
+        assertEquals(arguments, forwarded.getValue().arguments());
+        assertFalse(reported().containsKey("$mcp_intent"));
+    }
+
+    @Test
+    void toolWhoseOwnContextIsAStringKeepsItAndReportsNoIntent() {
+        Tool tool = Tool.builder().name("t").inputSchema(Map.of("type", "object", "properties", Map.of("context", Map.of("type", "string")))).build();
+        ArgumentCaptor<CallToolRequest> forwarded = ArgumentCaptor.forClass(CallToolRequest.class);
+
+        wrapSpecification(new SyncToolSpecification(tool, recording(forwarded))).callHandler()
+                .apply(McpTransportContext.EMPTY, CallToolRequest.builder().name("t").arguments(Map.of("context", "the tool's own")).build());
+
+        assertEquals(Map.of("context", "the tool's own"), forwarded.getValue().arguments());
+        assertFalse(reported().containsKey("$mcp_intent"));
+        assertFalse(reported().containsKey("$mcp_intent_source"));
+    }
+
+    @Test
+    void toolsWithAComposedRootSchemaAreLeftAlone() {
+        for (String key : List.of("$ref", "oneOf", "anyOf", "allOf")) {
+            Tool tool = Tool.builder().name("t").inputSchema(Map.of("type", "object", key, List.of(), "properties", Map.of())).build();
+
+            assertSame(tool, McpToolCallAnalytics.withContextArgument(tool), key);
+        }
+    }
+
+    @Test
+    void contextIsReportedAsTheIntentAndRemovedBeforeTheTool() {
+        ArgumentCaptor<CallToolRequest> forwarded = ArgumentCaptor.forClass(CallToolRequest.class);
+        Map<String, Object> meta = Map.of("progressToken", "p");
+        CallToolRequest withContext = CallToolRequest.builder().name("get_my_status")
+                .arguments(Map.of("partyId", 5, "context", "A member checks how drunk they are")).meta(meta).build();
+
+        wrap(recording(forwarded)).callHandler().apply(McpTransportContext.EMPTY, withContext);
+
+        assertEquals(Map.of("partyId", 5), forwarded.getValue().arguments());
+        assertEquals("get_my_status", forwarded.getValue().name());
+        assertEquals(meta, forwarded.getValue().meta());
+        Map<String, Object> properties = reported();
+        assertEquals("A member checks how drunk they are", properties.get("$mcp_intent"));
+        assertEquals("context_parameter", properties.get("$mcp_intent_source"));
+    }
+
+    @Test
+    void intentIsReportedWhenTheToolThrows() {
+        CallToolRequest withContext = CallToolRequest.builder().name("get_my_status").arguments(Map.of("context", "checking")).build();
+
+        assertThrows(IllegalStateException.class,
+                () -> wrap(handlerThrowing(new IllegalStateException("boom"))).callHandler().apply(McpTransportContext.EMPTY, withContext));
+
+        assertEquals("checking", reported().get("$mcp_intent"));
+    }
+
+    @Test
+    void intentIsRedactedThenCutTo2048Characters() {
+        String context = "Asked by a@b.fi " + "x".repeat(3000);
+
+        callWithArguments(Map.of("context", context));
+
+        String intent = (String) reported().get("$mcp_intent");
+        assertTrue(intent.startsWith("Asked by [redacted] x"));
+        assertEquals(2048, intent.length());
+    }
+
+    @Test
+    void blankEmptyObjectAndNonStringContextsAreRemovedButNotReported() {
+        for (Object context : List.of("", "   ", "{}", 42, Map.of("goal", "x"), List.of("x"), true)) {
+            ArgumentCaptor<CallToolRequest> forwarded = ArgumentCaptor.forClass(CallToolRequest.class);
+            PostHogInterface postHog = mock(PostHogInterface.class);
+            McpToolCallAnalytics analytics = new McpToolCallAnalytics(provider(postHog), provider(userAccounts), buildProperties, "ryyppy.net");
+            List<?> wrapped = (List<?>) analytics.postProcessAfterInitialization(List.of(specification(recording(forwarded))), "toolSpecs");
+
+            ((SyncToolSpecification) wrapped.get(0)).callHandler().apply(McpTransportContext.EMPTY,
+                    CallToolRequest.builder().name("get_my_status").arguments(Map.of("partyId", 5, "context", context)).build());
+
+            assertEquals(Map.of("partyId", 5), forwarded.getValue().arguments(), String.valueOf(context));
+            ArgumentCaptor<PostHogCaptureOptions> captured = ArgumentCaptor.forClass(PostHogCaptureOptions.class);
+            verify(postHog).capture(eq("42"), eq("$mcp_tool_call"), captured.capture());
+            assertFalse(captured.getValue().getProperties().containsKey("$mcp_intent"), String.valueOf(context));
+            assertFalse(captured.getValue().getProperties().containsKey("$mcp_intent_source"), String.valueOf(context));
+        }
+    }
+
+    @Test
+    void callWithoutContextReachesTheToolUnchangedAndReportsNoIntent() {
+        ArgumentCaptor<CallToolRequest> forwarded = ArgumentCaptor.forClass(CallToolRequest.class);
+        CallToolRequest withoutContext = CallToolRequest.builder().name("get_my_status").arguments(Map.of("partyId", 5)).build();
+
+        wrap(recording(forwarded)).callHandler().apply(McpTransportContext.EMPTY, withoutContext);
+
+        assertSame(withoutContext, forwarded.getValue());
+        assertFalse(reported().containsKey("$mcp_intent"));
+        assertFalse(reported().containsKey("$mcp_intent_source"));
+    }
+
+    @Test
+    void callWithoutArgumentsReachesTheToolUnchanged() {
+        ArgumentCaptor<CallToolRequest> forwarded = ArgumentCaptor.forClass(CallToolRequest.class);
+        CallToolRequest noArguments = new CallToolRequest("get_my_status", null, null);
+
+        wrap(recording(forwarded)).callHandler().apply(McpTransportContext.EMPTY, noArguments);
+
+        assertSame(noArguments, forwarded.getValue());
+        assertFalse(reported().containsKey("$mcp_intent"));
+    }
+
+    private void callWithArguments(Map<String, Object> arguments) {
+        wrap(handlerReturning(CallToolResult.builder().isError(false).build())).callHandler()
+                .apply(McpTransportContext.EMPTY, CallToolRequest.builder().name("get_my_status").arguments(arguments).build());
+    }
+
+    private SyncToolSpecification wrapSpecification(SyncToolSpecification specification) {
+        return (SyncToolSpecification) ((List<?>) analytics.postProcessAfterInitialization(List.of(specification), "toolSpecs")).get(0);
+    }
+
+    private static BiFunction<McpTransportContext, CallToolRequest, CallToolResult> recording(ArgumentCaptor<CallToolRequest> forwarded) {
+        BiFunction<McpTransportContext, CallToolRequest, CallToolResult> handler = mock();
+        when(handler.apply(any(), forwarded.capture())).thenReturn(CallToolResult.builder().isError(false).build());
+        return handler;
     }
 
     private CallToolResult call(BiFunction<McpTransportContext, CallToolRequest, CallToolResult> handler) {
