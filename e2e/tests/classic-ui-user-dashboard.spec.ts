@@ -115,9 +115,9 @@ test('U6: adding a drink at a chosen past time via the datetimepicker adds it to
   await expect(page.locator('#historyDrinkTime form.datetimepicker')).toBeVisible();
 
   await page.click('#decreaseHours');
-  await page.click('#submitTime');
-
-  await expect(page).toHaveURL(/\/ui\/user/);
+  // The form posts and redirects back to /ui/user, the URL the test is already on,
+  // so only the new document's load event tells the reload has happened.
+  await Promise.all([page.waitForEvent('load'), page.click('#submitTime')]);
 
   await page.click('#configureDrinksButton');
   await page.locator('#configureDrinksAccordion > h2').nth(1).click();
