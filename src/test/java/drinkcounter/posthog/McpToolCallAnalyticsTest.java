@@ -32,21 +32,27 @@ import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.function.BiFunction;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.info.BuildProperties;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 class McpToolCallAnalyticsTest {
 
     private final PostHogInterface postHog = mock(PostHogInterface.class);
     private final UserAccounts userAccounts = mock(UserAccounts.class);
-    private final McpToolCallAnalytics analytics = new McpToolCallAnalytics(provider(postHog), provider(userAccounts), "ryyppy.net");
+    private final ObjectProvider<BuildProperties> buildProperties = provider(null);
+    private final McpToolCallAnalytics analytics = new McpToolCallAnalytics(provider(postHog), provider(userAccounts), buildProperties, "ryyppy.net");
     private final CallToolRequest request = CallToolRequest.builder().name("get_my_status").arguments(Map.of()).build();
 
     @BeforeEach
@@ -60,6 +66,7 @@ class McpToolCallAnalyticsTest {
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
+        RequestContextHolder.resetRequestAttributes();
     }
 
     @Test
@@ -83,6 +90,112 @@ class McpToolCallAnalyticsTest {
         assertFalse(properties.containsKey("$mcp_error_message"));
         assertFalse(properties.containsKey("$process_person_profile"));
         assertFalse(captured.getValue().getTimestamp().toInstant().isBefore(before.minusMillis(1)));
+    }
+
+    @Test
+    void serverVersionIsTheBuildVersion() {
+        Properties build = new Properties();
+        build.setProperty("version", "3.1.5");
+        when(buildProperties.getIfAvailable()).thenReturn(new BuildProperties(build));
+
+        call(handlerReturning(CallToolResult.builder().isError(false).build()));
+
+        assertEquals("3.1.5", reported().get("$mcp_server_version"));
+    }
+
+    @Test
+    void serverVersionIsLeftOutWithoutBuildInfo() {
+        call(handlerReturning(CallToolResult.builder().isError(false).build()));
+
+        assertFalse(reported().containsKey("$mcp_server_version"));
+    }
+
+    @Test
+    void serverVersionIsCutTo256Characters() {
+        Properties build = new Properties();
+        build.setProperty("version", "v".repeat(300));
+        when(buildProperties.getIfAvailable()).thenReturn(new BuildProperties(build));
+
+        call(handlerReturning(CallToolResult.builder().isError(false).build()));
+
+        assertEquals("v".repeat(256), reported().get("$mcp_server_version"));
+    }
+
+    @Test
+    void toolDescriptionIsReported() {
+        call(handlerReturning(CallToolResult.builder().isError(false).build()));
+
+        assertEquals("d", reported().get("$mcp_tool_description"));
+    }
+
+    @Test
+    void toolDescriptionIsCutTo2048Characters() {
+        wrapAndCall(specification("x".repeat(3000), handlerReturning(CallToolResult.builder().isError(false).build())));
+
+        assertEquals("x".repeat(2048), reported().get("$mcp_tool_description"));
+    }
+
+    @Test
+    void toolDescriptionIsLeftOutWhenTheToolHasNone() {
+        wrapAndCall(specification(null, handlerReturning(CallToolResult.builder().isError(false).build())));
+
+        assertFalse(reported().containsKey("$mcp_tool_description"));
+    }
+
+    @Test
+    void clientHeadersAreReportedFromTheCurrentRequest() {
+        MockHttpServletRequest httpRequest = new MockHttpServletRequest();
+        httpRequest.addHeader("User-Agent", "claude-code/2.0");
+        httpRequest.addHeader("X-Anthropic-Client", "claude-desktop");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(httpRequest));
+
+        call(handlerReturning(CallToolResult.builder().isError(false).build()));
+
+        Map<String, Object> properties = reported();
+        assertEquals("claude-code/2.0", properties.get("$mcp_client_user_agent"));
+        assertEquals("claude-desktop", properties.get("$mcp_vendor_client"));
+    }
+
+    @Test
+    void clientHeadersAreCutTo256Characters() {
+        MockHttpServletRequest httpRequest = new MockHttpServletRequest();
+        httpRequest.addHeader("User-Agent", "u".repeat(300));
+        httpRequest.addHeader("X-Anthropic-Client", "c".repeat(300));
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(httpRequest));
+
+        call(handlerReturning(CallToolResult.builder().isError(false).build()));
+
+        Map<String, Object> properties = reported();
+        assertEquals("u".repeat(256), properties.get("$mcp_client_user_agent"));
+        assertEquals("c".repeat(256), properties.get("$mcp_vendor_client"));
+    }
+
+    @Test
+    void absentClientHeadersAreLeftOut() {
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
+
+        call(handlerReturning(CallToolResult.builder().isError(false).build()));
+
+        Map<String, Object> properties = reported();
+        assertFalse(properties.containsKey("$mcp_client_user_agent"));
+        assertFalse(properties.containsKey("$mcp_vendor_client"));
+    }
+
+    @Test
+    void clientHeadersAreLeftOutWithoutACurrentRequest() {
+        call(handlerReturning(CallToolResult.builder().isError(false).build()));
+
+        Map<String, Object> properties = reported();
+        assertFalse(properties.containsKey("$mcp_client_user_agent"));
+        assertFalse(properties.containsKey("$mcp_vendor_client"));
+    }
+
+    @Test
+    void failingBuildInfoDoesNotChangeTheResult() {
+        when(buildProperties.getIfAvailable()).thenThrow(new IllegalStateException("no build info"));
+        CallToolResult result = CallToolResult.builder().isError(false).build();
+
+        assertSame(result, call(handlerReturning(result)));
     }
 
     @Test
@@ -240,8 +353,17 @@ class McpToolCallAnalyticsTest {
         return captured.getValue().getProperties();
     }
 
+    private void wrapAndCall(SyncToolSpecification specification) {
+        List<?> wrapped = (List<?>) analytics.postProcessAfterInitialization(List.of(specification), "toolSpecs");
+        ((SyncToolSpecification) wrapped.get(0)).callHandler().apply(McpTransportContext.EMPTY, request);
+    }
+
     private static SyncToolSpecification specification(BiFunction<McpTransportContext, CallToolRequest, CallToolResult> handler) {
-        Tool tool = Tool.builder().name("get_my_status").description("d").inputSchema(new JsonSchema("object", Map.of(), List.of(), null, null, null)).build();
+        return specification("d", handler);
+    }
+
+    private static SyncToolSpecification specification(String description, BiFunction<McpTransportContext, CallToolRequest, CallToolResult> handler) {
+        Tool tool = Tool.builder().name("get_my_status").description(description).inputSchema(new JsonSchema("object", Map.of(), List.of(), null, null, null)).build();
         return new SyncToolSpecification(tool, handler);
     }
 

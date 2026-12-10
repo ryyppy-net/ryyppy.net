@@ -100,4 +100,11 @@ class McpFreeTextTest {
         String text = "a".repeat(McpFreeText.MAX_LENGTH - 1) + "😀";
         assertEquals(McpFreeText.MAX_LENGTH - 1, McpFreeText.redactAndTruncate(text).length());
     }
+
+    @Test
+    void truncateKeepsShortTextAndCutsLongTextToTheGivenLength() {
+        assertEquals("abc", McpFreeText.truncate("abc", 256));
+        assertEquals("a".repeat(256), McpFreeText.truncate("a".repeat(300), 256));
+        assertEquals("a".repeat(255), McpFreeText.truncate("a".repeat(255) + "😀", 256));
+    }
 }

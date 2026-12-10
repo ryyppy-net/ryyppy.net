@@ -40,12 +40,16 @@ final class McpFreeText {
 
     /** Redacts first, then cuts to {@link #MAX_LENGTH}, so a cut never leaves half a secret. */
     static String redactAndTruncate(String text) {
-        String redacted = redact(text);
-        if (redacted.length() <= MAX_LENGTH) {
-            return redacted;
+        return truncate(redact(text), MAX_LENGTH);
+    }
+
+    /** Cuts to at most {@code maxLength} chars without splitting a surrogate pair. */
+    static String truncate(String text, int maxLength) {
+        if (text.length() <= maxLength) {
+            return text;
         }
-        int end = Character.isHighSurrogate(redacted.charAt(MAX_LENGTH - 1)) ? MAX_LENGTH - 1 : MAX_LENGTH;
-        return redacted.substring(0, end);
+        int end = Character.isHighSurrogate(text.charAt(maxLength - 1)) ? maxLength - 1 : maxLength;
+        return text.substring(0, end);
     }
 
     static String redact(String text) {
