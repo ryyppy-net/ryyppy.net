@@ -1,6 +1,7 @@
 package drinkcounter.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
@@ -210,6 +211,8 @@ class McpEndpointWebTest {
                 .containsEntry("$mcp_source", "posthog_mcp_analytics")
                 .containsEntry("$mcp_server_name", "ryyppy.net")
                 .containsEntry("$mcp_is_error", true);
+        assertThat(captured.getValue().getUserProperties())
+                .containsOnly(entry("name", "Matti Meikäläinen"), entry("email", "matti@example.com"));
     }
 
     @Test
@@ -426,6 +429,9 @@ class McpEndpointWebTest {
     private void signedInAs(int userId) {
         User user = new User();
         user.setId(userId);
+        user.setName("Matti Meikäläinen");
+        user.setEmail("matti@example.com");
+        user.setWeight(80);
         when(userAccounts.byEmail("matti@example.com")).thenReturn(user);
     }
 
