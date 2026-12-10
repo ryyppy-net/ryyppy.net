@@ -32,15 +32,20 @@ import drinkcounter.model.Party;
 import drinkcounter.model.PartyJoinLink;
 import drinkcounter.model.PartyLocationInvite;
 import drinkcounter.model.User;
+import drinkcounter.posthog.McpToolCallAnalytics;
 import drinkcounter.repository.PartyRepository;
 import drinkcounter.web.ControllerWebTest;
+import com.posthog.server.PostHogCaptureOptions;
+import com.posthog.server.PostHogInterface;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.support.PropertySourcesPlaceholderConfigurer;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
@@ -59,7 +64,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
         "spring.ai.mcp.server.protocol=STATELESS",
         "spring.security.oauth2.authorizationserver.issuer=http://localhost"
 })
-@Import({McpSecurityConfiguration.class, McpErrorSerializer.class, PartyTools.class, StatusTools.class, DrinkTools.class})
+@Import({McpSecurityConfiguration.class, McpErrorSerializer.class, McpToolCallAnalytics.class, PropertySourcesPlaceholderConfigurer.class, PartyTools.class, StatusTools.class, DrinkTools.class})
 @ImportAutoConfiguration(classes = {
         org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet.OAuth2AuthorizationServerAutoConfiguration.class,
         org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet.OAuth2AuthorizationServerJwtAutoConfiguration.class,
@@ -104,6 +109,9 @@ class McpEndpointWebTest {
 
     @Autowired
     PartyDeletion partyDeletion;
+
+    @Autowired
+    PostHogInterface postHog;
 
     @Test
     void authorizationServerAcceptsClientsWithoutASecret() throws Exception {
@@ -184,6 +192,24 @@ class McpEndpointWebTest {
                 .andExpect(jsonPath("$.result.tools[?(@.name=='get_my_status')].annotations.readOnlyHint").value(true))
                 .andExpect(jsonPath("$.result.tools[?(@.name=='list_my_drinks')].annotations.readOnlyHint").value(true))
                 .andExpect(jsonPath("$.result.tools[?(@.name=='get_party_status')].annotations.readOnlyHint").value(true));
+    }
+
+    @Test
+    void everyToolCallIsReportedToPostHogAsTheSignedInUser() throws Exception {
+        signedInAs(7);
+        when(partyRepository.countUserParticipations(5, 7)).thenReturn(0L);
+
+        mockMvc.perform(callTool("get_party_status", "{\"partyId\":5}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.isError").value(true));
+
+        ArgumentCaptor<PostHogCaptureOptions> captured = ArgumentCaptor.forClass(PostHogCaptureOptions.class);
+        verify(postHog).capture(eq("7"), eq("$mcp_tool_call"), captured.capture());
+        assertThat(captured.getValue().getProperties())
+                .containsEntry("$mcp_tool_name", "get_party_status")
+                .containsEntry("$mcp_source", "posthog_mcp_analytics")
+                .containsEntry("$mcp_server_name", "ryyppy.net")
+                .containsEntry("$mcp_is_error", true);
     }
 
     @Test
