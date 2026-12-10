@@ -108,11 +108,14 @@ public class McpToolCallAnalytics implements BeanPostProcessor {
                 options.property("$mcp_error_type", errorType);
                 options.property("$mcp_error_message", McpFreeText.redactAndTruncate(errorMessage == null ? errorType : errorMessage));
             }
-            String userId = signedInUserId();
-            if (userId == null) {
+            User user = signedInUser();
+            if (user == null) {
                 options.property("$process_person_profile", false);
+            } else {
+                userProperty(options, "name", user.getName());
+                userProperty(options, "email", user.getEmail());
             }
-            postHog.getObject().capture(userId == null ? sessionId : userId, "$mcp_tool_call", options.build());
+            postHog.getObject().capture(user == null ? sessionId : Integer.toString(user.getId()), "$mcp_tool_call", options.build());
         } catch (Exception e) {
             log.debug("Could not report MCP tool call {}", toolName, e);
         }
@@ -124,18 +127,23 @@ public class McpToolCallAnalytics implements BeanPostProcessor {
         }
     }
 
+    private static void userProperty(PostHogCaptureOptions.Builder options, String key, String value) {
+        if (value != null && !value.isBlank()) {
+            options.userProperty(key, value);
+        }
+    }
+
     private static HttpServletRequest currentRequest() {
         return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
                 ? attributes.getRequest() : null;
     }
 
-    private String signedInUserId() {
+    private User signedInUser() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null) {
             return null;
         }
-        User user = userAccounts.getObject().byEmail(authentication.getName());
-        return user == null ? null : Integer.toString(user.getId());
+        return userAccounts.getObject().byEmail(authentication.getName());
     }
 
     private static String errorType(Throwable thrown) {

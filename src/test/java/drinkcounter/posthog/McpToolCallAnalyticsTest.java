@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -59,6 +60,9 @@ class McpToolCallAnalyticsTest {
     void signIn() {
         User user = new User();
         user.setId(42);
+        user.setName("Matti Meikäläinen");
+        user.setEmail("user@example.com");
+        user.setWeight(80);
         when(userAccounts.byEmail("user@example.com")).thenReturn(user);
         SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken("user@example.com", null));
     }
@@ -304,6 +308,31 @@ class McpToolCallAnalyticsTest {
         Map<String, Object> properties = captured.getValue().getProperties();
         assertEquals(properties.get("$session_id"), distinctId.getValue());
         assertEquals(Boolean.FALSE, properties.get("$process_person_profile"));
+        assertNull(captured.getValue().getUserProperties());
+    }
+
+    @Test
+    void resolvedUserNameAndEmailAreSetAsPersonProperties() {
+        call(handlerReturning(CallToolResult.builder().isError(false).build()));
+
+        ArgumentCaptor<PostHogCaptureOptions> captured = ArgumentCaptor.forClass(PostHogCaptureOptions.class);
+        verify(postHog).capture(eq("42"), eq("$mcp_tool_call"), captured.capture());
+        assertEquals(Map.of("name", "Matti Meikäläinen", "email", "user@example.com"), captured.getValue().getUserProperties());
+        assertFalse(captured.getValue().getProperties().containsKey("name"));
+    }
+
+    @Test
+    void blankNameAndEmailAreNotSet() {
+        User user = new User();
+        user.setId(42);
+        user.setName("  ");
+        when(userAccounts.byEmail("user@example.com")).thenReturn(user);
+
+        call(handlerReturning(CallToolResult.builder().isError(false).build()));
+
+        ArgumentCaptor<PostHogCaptureOptions> captured = ArgumentCaptor.forClass(PostHogCaptureOptions.class);
+        verify(postHog).capture(eq("42"), eq("$mcp_tool_call"), captured.capture());
+        assertNull(captured.getValue().getUserProperties());
     }
 
     @Test
