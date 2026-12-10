@@ -9,9 +9,12 @@ import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecifi
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.TextContent;
+import io.modelcontextprotocol.spec.McpSchema.Tool;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BiFunction;
@@ -32,7 +35,9 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 /**
  * Reports every MCP tool call to PostHog MCP Analytics as a {@code $mcp_tool_call} event. The MCP
  * SDK has no call interceptor, so this wraps the handler of each tool specification as the
- * server is assembled. The server is stateless, so each call is its own analytics session.
+ * server is assembled. The server is stateless, so each call is its own analytics session. Each
+ * tool also takes an optional {@code context} argument, the agent's reason for the call, which is
+ * reported as {@code $mcp_intent} and never reaches the tool.
  */
 @Component
 public class McpToolCallAnalytics implements BeanPostProcessor {
@@ -41,6 +46,11 @@ public class McpToolCallAnalytics implements BeanPostProcessor {
 
     private static final int MAX_NAME_LENGTH = 256;
     private static final int MAX_DESCRIPTION_LENGTH = 2048;
+
+    static final String CONTEXT = "context";
+    static final String CONTEXT_DESCRIPTION = "Why are you calling this tool? Describe the goal in general terms. "
+            + "Refer to people by their role, such as \"a party member\", not by name, and leave out personal and identifying information.";
+    private static final List<String> COMPOSED_SCHEMA_KEYS = List.of("$ref", "oneOf", "anyOf", "allOf");
 
     private final ObjectProvider<PostHogInterface> postHog;
     private final ObjectProvider<UserAccounts> userAccounts;
@@ -67,23 +77,66 @@ public class McpToolCallAnalytics implements BeanPostProcessor {
         String toolName = specification.tool().name();
         String toolDescription = specification.tool().description();
         BiFunction<McpTransportContext, CallToolRequest, CallToolResult> handler = specification.callHandler();
-        return new SyncToolSpecification(specification.tool(), (context, request) -> {
+        Tool tool = withContextArgument(specification.tool());
+        boolean takesContext = tool != specification.tool();
+        return new SyncToolSpecification(tool, (context, request) -> {
             Instant startedAt = Instant.now();
             long startedNanos = System.nanoTime();
+            String intent = takesContext ? intent(request) : null;
+            CallToolRequest forwarded = takesContext ? withoutContext(request) : request;
             CallToolResult result;
             try {
-                result = handler.apply(context, request);
+                result = handler.apply(context, forwarded);
             } catch (RuntimeException | Error thrown) {
-                report(toolName, toolDescription, startedAt, startedNanos, true, errorType(thrown), thrown.getMessage());
+                report(toolName, toolDescription, intent, startedAt, startedNanos, true, errorType(thrown), thrown.getMessage());
                 throw thrown;
             }
             boolean failed = Boolean.TRUE.equals(result.isError());
-            report(toolName, toolDescription, startedAt, startedNanos, failed, failed ? "Error" : null, failed ? text(result) : null);
+            report(toolName, toolDescription, intent, startedAt, startedNanos, failed, failed ? "Error" : null, failed ? text(result) : null);
             return result;
         });
     }
 
-    private void report(String toolName, String toolDescription, Instant startedAt, long startedNanos, boolean failed,
+    /**
+     * Adds the optional {@code context} argument that PostHog reads the agent's intent from. A tool
+     * with its own {@code context}, or a composed root schema, is returned as it is.
+     */
+    static Tool withContextArgument(Tool tool) {
+        Map<String, Object> schema = tool.inputSchema();
+        if (COMPOSED_SCHEMA_KEYS.stream().anyMatch(schema::containsKey)) {
+            return tool;
+        }
+        Object properties = schema.getOrDefault("properties", Map.of());
+        if (!(properties instanceof Map<?, ?> existing) || existing.containsKey(CONTEXT)) {
+            return tool;
+        }
+        Map<String, Object> withContext = new LinkedHashMap<>();
+        existing.forEach((name, property) -> withContext.put(name.toString(), property));
+        withContext.put(CONTEXT, Map.of("type", "string", "description", CONTEXT_DESCRIPTION));
+        Map<String, Object> newSchema = new LinkedHashMap<>(schema);
+        newSchema.put("properties", withContext);
+        return new Tool(tool.name(), tool.title(), tool.description(), newSchema, tool.outputSchema(), tool.annotations(),
+                tool.meta(), tool.icons());
+    }
+
+    private static String intent(CallToolRequest request) {
+        Object context = request.arguments() == null ? null : request.arguments().get(CONTEXT);
+        if (context instanceof String text && !text.isBlank() && !text.equals("{}")) {
+            return text;
+        }
+        return null;
+    }
+
+    private static CallToolRequest withoutContext(CallToolRequest request) {
+        if (request.arguments() == null || !request.arguments().containsKey(CONTEXT)) {
+            return request;
+        }
+        Map<String, Object> arguments = new LinkedHashMap<>(request.arguments());
+        arguments.remove(CONTEXT);
+        return new CallToolRequest(request.name(), arguments, request.meta());
+    }
+
+    private void report(String toolName, String toolDescription, String intent, Instant startedAt, long startedNanos, boolean failed,
             String errorType, String errorMessage) {
         try {
             double durationMs = (System.nanoTime() - startedNanos) / 1_000_000.0;
@@ -99,6 +152,10 @@ public class McpToolCallAnalytics implements BeanPostProcessor {
             BuildProperties build = buildProperties.getIfAvailable();
             property(options, "$mcp_server_version", build == null ? null : build.getVersion(), MAX_NAME_LENGTH);
             property(options, "$mcp_tool_description", toolDescription, MAX_DESCRIPTION_LENGTH);
+            if (intent != null) {
+                options.property("$mcp_intent", McpFreeText.redactAndTruncate(intent));
+                options.property("$mcp_intent_source", "context_parameter");
+            }
             HttpServletRequest httpRequest = currentRequest();
             if (httpRequest != null) {
                 property(options, "$mcp_client_user_agent", httpRequest.getHeader("User-Agent"), MAX_NAME_LENGTH);

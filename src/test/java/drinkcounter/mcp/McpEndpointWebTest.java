@@ -248,6 +248,59 @@ class McpEndpointWebTest {
     }
 
     @Test
+    void everyToolOffersAnOptionalContextArgument() throws Exception {
+        mockMvc.perform(post("/mcp").with(jwt().jwt(jwt -> jwt.subject("matti@example.com")))
+                        .contentType(MediaType.APPLICATION_JSON).header("Accept", JSON_AND_SSE).content(JSON_RPC_LIST_TOOLS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.tools").isNotEmpty())
+                .andExpect(jsonPath("$.result.tools[?(!@.inputSchema.properties.context)]").isEmpty())
+                .andExpect(jsonPath("$.result.tools[?(@.inputSchema.properties.context.type != 'string')]").isEmpty())
+                .andExpect(jsonPath("$.result.tools[?(@.inputSchema.required && 'context' in @.inputSchema.required)]").isEmpty())
+                .andExpect(jsonPath("$.result.tools[?(@.name=='get_party_status')].inputSchema.properties.context.description",
+                        hasItem(containsString("Why are you calling this tool?"))));
+    }
+
+    @Test
+    void theContextOfAToolCallIsReportedAsTheIntentAndNeverReachesTheTool() throws Exception {
+        signedInAs(7);
+        when(partyRepository.countUserParticipations(3, 7)).thenReturn(1L);
+        when(partyRepository.countUserParticipations(3, 8)).thenReturn(1L);
+        Drink drink = new Drink();
+        drink.setId(41);
+        drink.setTimeStamp(Instant.parse("2026-11-15T20:00:00Z"));
+        drink.setAlcohol(12f);
+        when(drinkLog.recordInParty(eq(3), eq(8), any(), eq(12f))).thenReturn(drink);
+
+        mockMvc.perform(callTool("log_drink", "{\"partyId\":3,\"userId\":8,"
+                        + "\"context\":\"A member logs a beer for a party mate, who wrote from liisa@example.com\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.isError").value(false))
+                .andExpect(jsonPath("$.result.content[0].text").value(containsString("\"id\":41")));
+
+        verify(drinkLog).recordInParty(eq(3), eq(8), any(), eq(12f));
+        ArgumentCaptor<PostHogCaptureOptions> captured = ArgumentCaptor.forClass(PostHogCaptureOptions.class);
+        verify(postHog).capture(eq("7"), eq("$mcp_tool_call"), captured.capture());
+        assertThat(captured.getValue().getProperties())
+                .containsEntry("$mcp_tool_name", "log_drink")
+                .containsEntry("$mcp_is_error", false)
+                .containsEntry("$mcp_intent", "A member logs a beer for a party mate, who wrote from [redacted]")
+                .containsEntry("$mcp_intent_source", "context_parameter");
+    }
+
+    @Test
+    void aToolCallWithoutContextReportsNoIntent() throws Exception {
+        signedInAs(7);
+        when(partyRepository.countUserParticipations(5, 7)).thenReturn(0L);
+
+        mockMvc.perform(callTool("get_party_status", "{\"partyId\":5,\"context\":\"  \"}"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<PostHogCaptureOptions> captured = ArgumentCaptor.forClass(PostHogCaptureOptions.class);
+        verify(postHog).capture(eq("7"), eq("$mcp_tool_call"), captured.capture());
+        assertThat(captured.getValue().getProperties()).doesNotContainKeys("$mcp_intent", "$mcp_intent_source");
+    }
+
+    @Test
     void aMemberReadsThePartyStatus() throws Exception {
         signedInAs(7);
         when(partyRepository.countUserParticipations(5, 7)).thenReturn(1L);
