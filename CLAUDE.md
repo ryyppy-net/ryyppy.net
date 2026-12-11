@@ -28,6 +28,23 @@ mvn spring-boot:run -Dspring-boot.run.profiles=seed
                              # seeds an empty database with fake data (see docs/seed-data.md)
 ```
 
+### Local traces
+
+`mvn spring-boot:run` also starts Jaeger (`docker/docker-compose.yml`) and exports every
+trace to it (`application.yml`): HTTP requests, security filter chain and JDBC
+`query`/`connection` spans, service name `ryyppy.net`. The UI is http://localhost:16686.
+Storage is in memory, so traces are gone when the app stops. To read them without a browser:
+
+```bash
+curl -s localhost:16686/api/v3/services     # lists ryyppy.net once spans have arrived (export batches ~5s)
+curl -s "localhost:16686/api/v3/traces?query.service_name=ryyppy.net&query.start_time_min=$(date -u -d '-10 min' +%FT%TZ)&query.start_time_max=$(date -u -d '+1 min' +%FT%TZ)&query.search_depth=20"
+```
+
+The response is OTLP JSON (`result.resourceSpans[].scopeSpans[].spans[]`: `name`, `traceId`,
+`parentSpanId`, `attributes`). When a change touches request handling, queries or
+instrumentation, exercise it and look at its trace (slow or repeated `query` spans, N+1)
+before calling it done. Jaeger v2 serves `/api/v3`; the v1 `/api/traces` paths 404.
+
 `main` is the default and only long-lived branch; base every PR on it. Merge PRs with
 the squash method on GitHub unless told otherwise. Releases are git tags on `main`
 marking a milestone - see README.md.

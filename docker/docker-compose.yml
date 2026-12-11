@@ -9,5 +9,12 @@ services:
       - pgdata18:/var/lib/postgresql
       - ./postgres/docker-entrypoint-initdb.d:/docker-entrypoint-initdb.d/
 
+  # Local trace backend: OTLP/HTTP on 4318, UI and query API on 16686.
+  jaeger:
+    image: "jaegertracing/jaeger:2.23.0"
+    ports:
+      - "4318:4318"
+      - "16686:16686"
+
 volumes:
   pgdata18:

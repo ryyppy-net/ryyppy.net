@@ -62,6 +62,16 @@ management:
     metrics:
       export:
         enabled: false
+  # Local runs send every trace to the Jaeger in docker/docker-compose.yml
+  # (UI on http://localhost:16686); the production profile points elsewhere.
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4318/v1/traces
+  tracing:
+    sampling:
+      probability: 1.0
 
 server:
   # Railway assigns the container's public port via $PORT. The old Railpack
