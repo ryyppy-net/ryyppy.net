@@ -20,6 +20,7 @@ import drinkcounter.authentication.relay.RelayAwareAuthenticationSuccessHandler;
 import drinkcounter.mcp.McpConsentRequests;
 import drinkcounter.repository.DrinkRepository;
 import drinkcounter.repository.PartyRepository;
+import drinkcounter.web.controllers.api.v2.OwnDrinks;
 import io.micrometer.tracing.Tracer;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
@@ -40,7 +41,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @WebMvcTest
-@Import({WebSecurityConfiguration.class, CsrfTokenConfiguration.class, SoundManifest.class, PartyAccess.class, Promilles.class, SignInDestination.class})
+@Import({WebSecurityConfiguration.class, CsrfTokenConfiguration.class, SoundManifest.class, PartyAccess.class, Promilles.class, OwnDrinks.class, SignInDestination.class})
 @MockitoBean(types = {
         PartyRoster.class,
         PartyDeletion.class,

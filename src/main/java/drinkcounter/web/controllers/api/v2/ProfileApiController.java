@@ -9,7 +9,7 @@ import drinkcounter.Promilles;
 import drinkcounter.UserAccounts;
 import drinkcounter.alcoholcalculator.AlcoholCalculator;
 import drinkcounter.authentication.LoggedInUser;
-import drinkcounter.model.Drink;
+import drinkcounter.authentication.LoggedInUserId;
 import drinkcounter.model.User;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -26,11 +26,13 @@ import org.springframework.web.bind.annotation.*;
 public class ProfileApiController {
 
     private final DrinkLog drinkLog;
+    private final OwnDrinks ownDrinks;
     private final UserAccounts userAccounts;
     private final Promilles promilles;
 
-    public ProfileApiController(DrinkLog drinkLog, UserAccounts userAccounts, Promilles promilles) {
+    public ProfileApiController(DrinkLog drinkLog, OwnDrinks ownDrinks, UserAccounts userAccounts, Promilles promilles) {
         this.drinkLog = drinkLog;
+        this.ownDrinks = ownDrinks;
         this.userAccounts = userAccounts;
         this.promilles = promilles;
     }
@@ -54,7 +56,7 @@ public class ProfileApiController {
     }
 
     @PostMapping("drinks")
-    public OwnDrinksDTO drink(@LoggedInUser User user,
+    public OwnDrinksDTO drink(@LoggedInUserId int userId,
             @RequestParam(value="volume", required=false) Float volume,
             @RequestParam(value="alcohol", required=false) Float alcoholPercentage,
             @RequestParam(value="timestamp", required=false) String timestamp){
@@ -66,8 +68,7 @@ public class ProfileApiController {
         if(timestamp != null){
             time = Date.from(Instant.parse(timestamp));
         }
-        Drink drink = drinkLog.record(user.getId(), time, (float)alcoholAmount);
-        return OwnDrinksDTO.of(drink, promilles.of(user));
+        return ownDrinks.add(userId, time, (float)alcoholAmount);
     }
 
     /** The user's drinks, oldest first. */
@@ -77,18 +78,15 @@ public class ProfileApiController {
     }
 
     @PutMapping("drinks/{drinkId}")
-    public OwnDrinksDTO changeDrink(@LoggedInUser User user, @PathVariable Integer drinkId,
+    public OwnDrinksDTO changeDrink(@LoggedInUserId int userId, @PathVariable Integer drinkId,
             @RequestParam("volume") Float volume,
             @RequestParam("alcohol") Float alcoholPercentage){
-        Drink drink = drinkLog.correctAlcohol(user.getId(), drinkId,
-                AlcoholCalculator.getAlcoholAmount(volume, alcoholPercentage));
-        return OwnDrinksDTO.of(drink, promilles.of(user));
+        return ownDrinks.change(userId, drinkId, AlcoholCalculator.getAlcoholAmount(volume, alcoholPercentage));
     }
 
     @DeleteMapping("drinks/{drinkId}")
-    public OwnDrinksDTO deleteDrink(@LoggedInUser User user, @PathVariable Integer drinkId){
-        drinkLog.undo(user.getId(), drinkId);
-        return OwnDrinksDTO.of(null, promilles.of(user));
+    public OwnDrinksDTO deleteDrink(@LoggedInUserId int userId, @PathVariable Integer drinkId){
+        return ownDrinks.remove(userId, drinkId);
     }
 
     @ExceptionHandler(DateTimeParseException.class)
