@@ -22,6 +22,8 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <java.version>25</java.version>
+        <!-- Production is CockroachDB, which before 26.2.13 rejects the metadata queries of pgjdbc 42.7.15. -->
+        <postgresql.version>42.7.14</postgresql.version>
     </properties>
     <dependencyManagement>
         <dependencies>
