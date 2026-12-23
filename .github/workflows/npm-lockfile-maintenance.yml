@@ -1,0 +1,61 @@
+name: npm lockfile maintenance
+
+on:
+  schedule:
+    - cron: '43 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: ${{ github.workflow }}
+
+jobs:
+  update:
+    name: Update lockfiles
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      # Dependabot covers direct dependencies only for npm; this moves the transitive ones.
+      - name: Update lockfiles
+        run: |
+          npm update --package-lock-only --ignore-scripts
+          npm update --package-lock-only --ignore-scripts --prefix e2e
+
+      - name: Open an auto-merging pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: npm-lockfile-maintenance
+        run: |
+          if git diff --quiet; then
+            echo "Lockfiles are up to date."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git switch -c "$BRANCH"
+          git commit -m "Update npm lockfiles" -- package-lock.json e2e/package-lock.json
+          git push --force origin "$BRANCH"
+
+          url=$(gh pr list --head "$BRANCH" --base main --state open --json url --jq '.[0].url // empty')
+          if [ -z "$url" ]; then
+            url=$(gh pr create --base main --head "$BRANCH" --title "Update npm lockfiles" \
+              --body "Weekly refresh of the npm lockfiles within the ranges in \`package.json\`.")
+          fi
+          gh pr merge --auto --squash "$url"
+
+          # CI on a pull request opened with GITHUB_TOKEN waits for approval; a dispatched run does not.
+          gh workflow run ci.yml --ref "$BRANCH"
