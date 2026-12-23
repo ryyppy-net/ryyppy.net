@@ -5,7 +5,10 @@ on:
     - cron: '43 4 * * 1'
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
 
 concurrency:
   group: ${{ github.workflow }}
@@ -15,19 +18,9 @@ jobs:
     name: Update lockfiles
     runs-on: ubuntu-latest
     steps:
-      # CI on a PR opened with GITHUB_TOKEN waits for manual approval; an app's PR does not.
-      - uses: actions/create-github-app-token@v3
-        id: app-token
-        with:
-          client-id: ${{ vars.LOCKFILE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.LOCKFILE_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-pull-requests: write
-
       - uses: actions/checkout@v7
         with:
           ref: main
-          token: ${{ steps.app-token.outputs.token }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -42,8 +35,7 @@ jobs:
 
       - name: Open an auto-merging pull request
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BRANCH: npm-lockfile-maintenance
         run: |
           if git diff --quiet; then
@@ -51,9 +43,8 @@ jobs:
             exit 0
           fi
 
-          user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
-          git config user.name "${APP_SLUG}[bot]"
-          git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git switch -c "$BRANCH"
           git commit -m "Update npm lockfiles" -- package-lock.json e2e/package-lock.json
@@ -65,3 +56,6 @@ jobs:
               --body "Weekly refresh of the npm lockfiles within the ranges in \`package.json\`.")
           fi
           gh pr merge --auto --squash "$url"
+
+          # CI on a pull request opened with GITHUB_TOKEN waits for approval; a dispatched run does not.
+          gh workflow run ci.yml --ref "$BRANCH"
