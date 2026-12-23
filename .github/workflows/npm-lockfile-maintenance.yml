@@ -1,0 +1,67 @@
+name: npm lockfile maintenance
+
+on:
+  schedule:
+    - cron: '43 4 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+
+jobs:
+  update:
+    name: Update lockfiles
+    runs-on: ubuntu-latest
+    steps:
+      # CI on a PR opened with GITHUB_TOKEN waits for manual approval; an app's PR does not.
+      - uses: actions/create-github-app-token@v3
+        id: app-token
+        with:
+          client-id: ${{ vars.LOCKFILE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.LOCKFILE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      # Dependabot covers direct dependencies only for npm; this moves the transitive ones.
+      - name: Update lockfiles
+        run: |
+          npm update --package-lock-only --ignore-scripts
+          npm update --package-lock-only --ignore-scripts --prefix e2e
+
+      - name: Open an auto-merging pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          BRANCH: npm-lockfile-maintenance
+        run: |
+          if git diff --quiet; then
+            echo "Lockfiles are up to date."
+            exit 0
+          fi
+
+          user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+
+          git switch -c "$BRANCH"
+          git commit -m "Update npm lockfiles" -- package-lock.json e2e/package-lock.json
+          git push --force origin "$BRANCH"
+
+          url=$(gh pr list --head "$BRANCH" --base main --state open --json url --jq '.[0].url // empty')
+          if [ -z "$url" ]; then
+            url=$(gh pr create --base main --head "$BRANCH" --title "Update npm lockfiles" \
+              --body "Weekly refresh of the npm lockfiles within the ranges in \`package.json\`.")
+          fi
+          gh pr merge --auto --squash "$url"
